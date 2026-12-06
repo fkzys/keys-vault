@@ -15,27 +15,24 @@ on:
       - '.github/workflows/ci.yml'
 
 jobs:
-  syntax:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: |
+      - name: Install fish
+        run: |
           sudo apt-get update
           sudo apt-get install -y fish
+      - name: Syntax check
+        run: |
           fish -n bin/keys-vault
           fish -n tests/test_harness.fish
           fish -n tests/test_config.fish
           fish -n tests/test_cli.fish
           fish -n tests/test_commands.fish
           fish -n completions/keys-vault.fish
-
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y fish
+      - name: Run tests
+        run: |
           for t in tests/test_config.fish tests/test_cli.fish tests/test_commands.fish; do
             echo "━━━ $t ━━━"
             fish "$t" || exit 1

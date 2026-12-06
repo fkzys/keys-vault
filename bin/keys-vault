@@ -82,10 +82,7 @@ end
 
 # 0 only when every command in the preceding pipeline succeeded.
 function pipeline_ok
-    for st in $argv
-        test "$st" -eq 0; or return 1
-    end
-    return 0
+    not string match -qv 0 -- $argv
 end
 
 function is_initialized

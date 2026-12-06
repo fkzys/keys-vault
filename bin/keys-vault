@@ -76,8 +76,16 @@ end
 
 # helpers
 function die
-    printf 'keys-vault: %s\n' $argv >&2
+    printf 'keys-vault: %s\n' "$argv" >&2
     exit 1
+end
+
+# 0 only when every command in the preceding pipeline succeeded.
+function pipeline_ok
+    for st in $argv
+        test "$st" -eq 0; or return 1
+    end
+    return 0
 end
 
 function is_initialized
@@ -115,6 +123,7 @@ function kr_store
         | secret-tool store \
             --label="keys-vault passphrase ($PLAIN_DIR)" \
             application "$attr"
+    pipeline_ok $pipestatus
 end
 
 function kr_lookup
@@ -160,15 +169,22 @@ function read_pass
     set -l pass2 ""
     read -s -L -P 'Passphrase: ' pass
     echo >&2
-    test -n "$pass"; or die "empty passphrase"
+    if test -z "$pass"
+        printf 'keys-vault: empty passphrase\n' >&2
+        return 1
+    end
     read -s -L -P 'Confirm:    ' pass2
     echo >&2
-    test "$pass" = "$pass2"; or die "passphrases do not match"
+    if test "$pass" != "$pass2"
+        printf 'keys-vault: passphrases do not match\n' >&2
+        return 1
+    end
     printf '%s' "$pass"
 end
 
 function gen_pass
     head -c 32 /dev/urandom | base64 | tr -d '\n'
+    pipeline_ok $pipestatus
 end
 
 function choose_pass
@@ -181,11 +197,14 @@ function choose_pass
     switch "$choice"
         case 1
             set pass (gen_pass)
+            or return 1
             printf '\nGenerated passphrase (save it — e.g. in KeePassXC):\n\n    %s\n\nIt will be stored in GNOME Keyring for automatic unlock.\n' "$pass" >&2
         case 2
             set pass (read_pass)
+            or return 1
         case '*'
-            die "invalid choice"
+            printf 'keys-vault: invalid choice\n' >&2
+            return 1
     end
     printf '%s' "$pass"
 end
@@ -217,6 +236,7 @@ function cmd_init
 
     # No -q: the master key is the only way to recover a damaged volume.
     printf '%s' "$pass" | gocryptfs -init -- "$CIPHER_DIR"
+    pipeline_ok $pipestatus
     or begin
         rm -rf "$CIPHER_DIR"
         die "gocryptfs -init failed"
@@ -249,6 +269,7 @@ function cmd_open
     test -n "$pass"; or die "empty passphrase in keyring"
 
     printf '%s' "$pass" | gocryptfs -q -- "$CIPHER_DIR" "$PLAIN_DIR"
+    pipeline_ok $pipestatus
     or die "mount failed"
 end
 
@@ -327,10 +348,12 @@ function cmd_passwd
     if test "$mode" = masterkey
         printf '%s\n%s\n' "$cred" "$new" \
             | gocryptfs -passwd -q -masterkey=stdin -- "$CIPHER_DIR"
+        pipeline_ok $pipestatus
         or die "gocryptfs -passwd failed"
     else
         printf '%s\n%s\n' "$cred" "$new" \
             | gocryptfs -passwd -q -- "$CIPHER_DIR"
+        pipeline_ok $pipestatus
         or die "gocryptfs -passwd failed"
     end
 
@@ -382,7 +405,9 @@ function main
         set -l arg $argv[1]
         switch "$arg"
             case '--dir=*'
-                set -g PLAIN_DIR (string sub -s 7 -- "$arg")
+                set -l value (string sub -s 7 -- "$arg")
+                test -n "$value"; or die "--dir requires a value"
+                set -g PLAIN_DIR "$value"
                 set -e argv[1]
             case --dir
                 if test (count $argv) -lt 2; or test -z "$argv[2]"
@@ -391,7 +416,9 @@ function main
                 set -g PLAIN_DIR "$argv[2]"
                 set -e argv[1..2]
             case '--cipher-dir=*'
-                set -g CIPHER_DIR (string sub -s 14 -- "$arg")
+                set -l value (string sub -s 14 -- "$arg")
+                test -n "$value"; or die "--cipher-dir requires a value"
+                set -g CIPHER_DIR "$value"
                 set -e argv[1]
             case --cipher-dir
                 if test (count $argv) -lt 2; or test -z "$argv[2]"

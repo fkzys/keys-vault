@@ -106,6 +106,20 @@ run_vault --dir
 assert_eq "--dir no value → exit 1" "1" "$_rc"
 
 
+section "--dir with empty = value"
+
+run_vault --dir= status
+assert_eq "--dir= empty → exit 1" "1" "$_rc"
+assert_contains "--dir= empty error" "--dir requires a value" "$_out"
+
+
+section "--cipher-dir with empty = value"
+
+run_vault --cipher-dir= status
+assert_eq "--cipher-dir= empty → exit 1" "1" "$_rc"
+assert_contains "--cipher-dir= empty error" "--cipher-dir requires a value" "$_out"
+
+
 section "options after command"
 
 run_vault status --dir="$TESTDIR/custom3"

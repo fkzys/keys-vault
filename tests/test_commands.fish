@@ -119,6 +119,21 @@ function new_test_dirs
 end
 
 
+section "pipeline_ok helper"
+
+false | true
+pipeline_ok $pipestatus
+assert_eq "pipeline_ok detects producer failure" "1" "$status"
+
+true | true
+pipeline_ok $pipestatus
+assert_eq "pipeline_ok accepts full success" "0" "$status"
+
+true | false
+pipeline_ok $pipestatus
+assert_eq "pipeline_ok detects consumer failure" "1" "$status"
+
+
 section "status: not initialized"
 
 new_test_dirs

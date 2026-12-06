@@ -1,23 +1,19 @@
-#!/bin/bash
-# keys-vault — FBE via gocryptfs + GNOME Keyring
+#!/usr/bin/env bash
 #
-# Commands:
-#   init     — create encrypted volume, store passphrase in keyring
-#   open     — mount (passphrase from keyring)
-#   close    — unmount
-#   status   — print state: open / locked / stale / not initialized
-#   passwd   — rotate gocryptfs passphrase
+# Copyright (C) 2026 fkzys <fkzys@proton.me>
+#                    https://github.com/fkzys/keys-vault
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 set -euo pipefail
 
 readonly VERSION="1.0.2"
 
-# ── defaults ───────────────────────────────────────────────
-
 PLAIN_DIR="${HOME}/keys"
 CIPHER_DIR=""
-
-# ── configuration ──────────────────────────────────────────
 
 load_config() {
     local conf="$1"
@@ -32,7 +28,7 @@ load_config() {
         value="${value#"${value%%[![:space:]]*}"}"
         value="${value%"${value##*[![:space:]]}"}"
 
-        # Strip inline comments (space-hash)
+        # Strip inline comments
         value="${value%% #*}"
         value="${value%"${value##*[![:space:]]}"}"
 
@@ -75,8 +71,7 @@ finalize_dirs() {
     fi
 }
 
-# ── helpers ────────────────────────────────────────────────
-
+# helpers
 die()            { printf 'keys-vault: %s\n' "$*" >&2; exit 1; }
 is_initialized() { [[ -f "$CIPHER_DIR/gocryptfs.conf" ]]; }
 
@@ -117,7 +112,7 @@ kr_lookup() {
     timeout 5 secret-tool lookup application "$attr" 2>/dev/null
 }
 
-# 0 = found (prints passphrase), 1 = no entry, 2 = keyring unavailable
+# 0 = found; prints passphrase, 1 = no entry, 2 = keyring unavailable
 kr_lookup_status() {
     local attr dir err out rc=0
     attr=$(kr_attr)
@@ -176,8 +171,7 @@ EOF
     printf '%s' "$pass"
 }
 
-# ── commands ───────────────────────────────────────────────
-
+# commands
 cmd_init() {
     is_initialized && die "already initialized ($CIPHER_DIR)"
 
@@ -350,8 +344,6 @@ Configuration:
     CLI flags take precedence over config files.
 EOF
 }
-
-# ── main ───────────────────────────────────────────────────
 
 main() {
     load_config "/etc/keys-vault.conf"

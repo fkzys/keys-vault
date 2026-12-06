@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# tests/test_commands.sh — Command behavior with mocked external tools
-# Run: bash tests/test_commands.sh
+# Command behavior with mocked external tools
+#
+# Copyright (C) 2026 fkzys <fkzys@proton.me>
+#                    https://github.com/fkzys/keys-vault
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 source "$(dirname "${BASH_SOURCE[0]}")/test_harness.sh"
 
 VAULT="${PROJECT_ROOT}/bin/keys-vault"
 
-# ── Setup ─────────────────────────────────────────────────────
-
 MOCK_STATE="${TESTDIR}/mock_state"
 mkdir -p "$MOCK_STATE" "${TESTDIR}/no_config"
 
-# gocryptfs: on -init create gocryptfs.conf, always consume stdin
+# on -init create gocryptfs.conf, always consume stdin
 make_mock gocryptfs '
 cat > "${GOCRYPTFS_STDIN:-/dev/null}" 2>/dev/null
 _dir="" _init=0 _sep=0 _quiet=0
@@ -31,7 +36,7 @@ if [[ $_quiet -eq 0 ]]; then
 fi
 exit 0'
 
-# secret-tool: store consumes stdin, lookup returns passphrase
+# store consumes stdin, lookup returns passphrase
 make_mock_in "${MOCK_BIN}" secret-tool '
 case "$1" in
     store)  cat > /dev/null ;;
@@ -39,24 +44,20 @@ case "$1" in
 esac
 exit 0'
 
-# timeout: transparent pass-through
 make_mock_in "${MOCK_BIN}" timeout '
 shift
 exec "$@"'
 
-# fusermount: always succeed
 make_mock_in "${MOCK_BIN}" fusermount 'exit 0'
 
-# mountpoint: controlled by state file
 make_mock_in "${MOCK_BIN}" mountpoint "
 if [[ -f '${MOCK_STATE}/mounted' ]]; then exit 0; else exit 1; fi"
 
-# ── Helpers ───────────────────────────────────────────────────
-
+# Helpers
 set_mounted()   { touch "${MOCK_STATE}/mounted"; }
 set_unmounted() { rm -f "${MOCK_STATE}/mounted"; }
 
-# Run vault with mocks, no user config, custom test dir
+# With mocks
 run_vault() {
     _rc=0
     _out=$(env PATH="${MOCK_BIN}:${ORIG_PATH}" \
@@ -65,7 +66,7 @@ run_vault() {
                bash "$VAULT" "$@" 2>&1) || _rc=$?
 }
 
-# Run vault with stdin input
+# With stdin input
 run_vault_input() {
     local input="$1"; shift
     _rc=0
@@ -84,10 +85,6 @@ new_test_dirs() {
     set_unmounted
 }
 
-
-# ═══════════════════════════════════════════════════════════════
-#  status
-# ═══════════════════════════════════════════════════════════════
 
 section "status: not initialized"
 
@@ -116,10 +113,6 @@ run_vault --dir="$_plain" --cipher-dir="$_cipher" status
 assert_eq "open → exit 0" "0" "$_rc"
 assert_contains "prints open" "open" "$_out"
 
-
-# ═══════════════════════════════════════════════════════════════
-#  init
-# ═══════════════════════════════════════════════════════════════
 
 section "init: already initialized"
 
@@ -209,10 +202,6 @@ esac
 exit 0'
 
 
-# ═══════════════════════════════════════════════════════════════
-#  open
-# ═══════════════════════════════════════════════════════════════
-
 section "open: not initialized → no-op"
 
 new_test_dirs
@@ -266,10 +255,6 @@ esac
 exit 0'
 
 
-# ═══════════════════════════════════════════════════════════════
-#  close
-# ═══════════════════════════════════════════════════════════════
-
 section "close: not mounted → no-op"
 
 new_test_dirs
@@ -285,10 +270,6 @@ set_mounted
 run_vault --dir="$_plain" --cipher-dir="$_cipher" close
 assert_eq "unmount → exit 0" "0" "$_rc"
 
-
-# ═══════════════════════════════════════════════════════════════
-#  passwd
-# ═══════════════════════════════════════════════════════════════
 
 section "passwd: not initialized"
 

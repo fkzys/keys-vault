@@ -1,26 +1,31 @@
 #!/usr/bin/env bash
-# tests/test_cli.sh — CLI argument parsing
-# Run: bash tests/test_cli.sh
+# CLI argument parsing
+#
+# Copyright (C) 2026 fkzys <fkzys@proton.me>
+#                    https://github.com/fkzys/keys-vault
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 source "$(dirname "${BASH_SOURCE[0]}")/test_harness.sh"
 
 VAULT="${PROJECT_ROOT}/bin/keys-vault"
 
-# Custom mocks for CLI testing — no call tracking needed
+# Custom mocks
 for cmd in gocryptfs secret-tool fusermount timeout; do
     make_mock "$cmd" 'cat > /dev/null 2>/dev/null; exit 0'
 done
 make_mock mountpoint 'exit 1'
 
-# Custom helper: run vault with mocks, no user config
+# Run vault with mocks
 run_vault() {
     _rc=0
     _out=$(env PATH="${MOCK_BIN}:${ORIG_PATH}" \
                XDG_CONFIG_HOME="${TESTDIR}/no_config" \
                bash "$VAULT" "$@" 2>&1) || _rc=$?
 }
-
-# ── Tests ─────────────────────────────────────────────────────
 
 mkdir -p "${TESTDIR}/no_config"
 

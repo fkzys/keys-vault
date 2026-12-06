@@ -1,27 +1,24 @@
 #!/usr/bin/env bash
-# tests/test_harness.sh
-#
 # Shared test harness for keys-vault unit tests.
-# Sourced by individual test files — NOT run directly.
+# Sourced by individual test files.
 #
-# Provides:
-#   - Assertion functions (ok, fail, assert_eq, assert_match, assert_contains, etc.)
-#   - run_cmd / assert_rc helpers
-#   - Temporary TESTDIR with EXIT cleanup
-#   - MOCK_BIN on PATH with make_mock / make_mock_in utilities
-#   - Mock call tracking (mock_call_count, mock_last_args, mock_clear_log)
-#   - Sources bin/keys-vault with _KEYS_VAULT_NO_MAIN=1 (for internal function tests)
+# Copyright (C) 2026 fkzys <fkzys@proton.me>
+#                    https://github.com/fkzys/keys-vault
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-set -uo pipefail
-# Note: no -e. Tests must continue running when assertions fail
+# No -e because tests must continue running when assertions fail
 # so failures can be counted and reported by summary().
+set -uo pipefail
 
 PASS=0
 FAIL=0
 TESTS=0
 
-# ── Test helpers ─────────────────────────────────────────────
-
+# Helpers
 ok() {
     PASS=$((PASS + 1))
     TESTS=$((TESTS + 1))
@@ -97,7 +94,6 @@ assert_file_contains() {
     fi
 }
 
-# Run command in subshell, capture rc + combined stdout/stderr.
 # Sets globals: _rc, _out
 run_cmd() {
     _rc=0
@@ -117,7 +113,6 @@ section() {
     echo "── $1 ──"
 }
 
-# ── Mock call tracking ──────────────────────────────────────
 
 mock_call_count() {
     local name="$1"
@@ -145,7 +140,6 @@ mock_clear_log() {
     : > "$log"
 }
 
-# ── Setup test environment ───────────────────────────────────
 
 TESTDIR=$(mktemp -d)
 trap 'rm -rf "$TESTDIR"' EXIT
@@ -172,8 +166,7 @@ ENDSCRIPT
     chmod +x "${MOCK_BIN}/${name}"
 }
 
-# Write a mock script into an arbitrary directory.
-# Does NOT track calls (used for isolated PATH tests).
+# Does not track calls, used for isolated PATH tests.
 make_mock_in() {
     local dir="$1" name="$2"; shift 2
     local body="${*:-exit 0}"
@@ -187,7 +180,6 @@ ENDSCRIPT
 
 export PATH="${MOCK_BIN}:${PATH}"
 
-# ── Source keys-vault ────────────────────────────────────────
 
 _HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$_HARNESS_DIR/.." && pwd)"
@@ -200,7 +192,6 @@ source "${PROJECT_ROOT}/bin/keys-vault"
 # Undo set -e from sourced script; keep -u and pipefail
 set +e
 
-# ── Summary function ─────────────────────────────────────────
 
 summary() {
     local name="${0##*/}"

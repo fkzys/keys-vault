@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# tests/test_config.sh — load_config, finalize_dirs, kr_attr, gen_pass
-# Run: bash tests/test_config.sh
+# Load_config, finalize_dirs, kr_attr, gen_pass
+#
+# Copyright (C) 2026 fkzys <fkzys@proton.me>
+#                    https://github.com/fkzys/keys-vault
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 source "$(dirname "${BASH_SOURCE[0]}")/test_harness.sh"
 
-
-# ── load_config: basic key=value ─────────────────────────────
 
 section "load_config: basic key=value"
 
@@ -18,8 +23,6 @@ load_config "${TESTDIR}/basic.conf"
 assert_eq "basic key=value" "/mnt/vault" "$PLAIN_DIR"
 
 
-# ── load_config: no spaces around = ──────────────────────────
-
 cat > "${TESTDIR}/nospace.conf" <<'EOF'
 PLAIN_DIR=/mnt/vault
 EOF
@@ -28,8 +31,6 @@ PLAIN_DIR="${HOME}/keys"
 load_config "${TESTDIR}/nospace.conf"
 assert_eq "no spaces around =" "/mnt/vault" "$PLAIN_DIR"
 
-
-# ── load_config: quoted values ────────────────────────────────
 
 section "load_config: quoted values"
 
@@ -50,8 +51,6 @@ load_config "${TESTDIR}/squote.conf"
 assert_eq "single-quoted value" "/mnt/vault" "$PLAIN_DIR"
 
 
-# ── load_config: comments and blank lines ─────────────────────
-
 section "load_config: comments and blank lines"
 
 cat > "${TESTDIR}/comments.conf" <<'EOF'
@@ -66,8 +65,6 @@ load_config "${TESTDIR}/comments.conf"
 assert_eq "comments and blanks skipped" "/mnt/vault" "$PLAIN_DIR"
 
 
-# ── load_config: inline comments ──────────────────────────────
-
 section "load_config: inline comments"
 
 cat > "${TESTDIR}/inline.conf" <<'EOF'
@@ -79,8 +76,6 @@ load_config "${TESTDIR}/inline.conf"
 assert_eq "inline comment stripped" "/mnt/vault" "$PLAIN_DIR"
 
 
-# ── load_config: whitespace trimming ──────────────────────────
-
 section "load_config: whitespace trimming"
 
 cat > "${TESTDIR}/ws.conf" <<'EOF'
@@ -91,8 +86,6 @@ PLAIN_DIR="${HOME}/keys"
 load_config "${TESTDIR}/ws.conf"
 assert_eq "whitespace trimmed" "/mnt/vault" "$PLAIN_DIR"
 
-
-# ── load_config: unknown key warning ──────────────────────────
 
 section "load_config: unknown key warning"
 
@@ -108,8 +101,6 @@ assert_contains "unknown key warns" "unknown config key" "$_out"
 assert_eq "known key still set" "/mnt/vault" "$PLAIN_DIR"
 
 
-# ── load_config: missing file ─────────────────────────────────
-
 section "load_config: missing file"
 
 PLAIN_DIR="${HOME}/keys"
@@ -117,8 +108,6 @@ run_cmd load_config "${TESTDIR}/nonexistent.conf"
 assert_eq "missing file → rc 0" "0" "$_rc"
 assert_eq "PLAIN_DIR unchanged" "${HOME}/keys" "$PLAIN_DIR"
 
-
-# ── load_config: both variables ───────────────────────────────
 
 section "load_config: both variables"
 
@@ -133,8 +122,6 @@ load_config "${TESTDIR}/both.conf"
 assert_eq "PLAIN_DIR set" "/mnt/plain" "$PLAIN_DIR"
 assert_eq "CIPHER_DIR set" "/mnt/cipher" "$CIPHER_DIR"
 
-
-# ── load_config: user overrides system ─────────────────────────
 
 section "load_config: user overrides system"
 
@@ -155,8 +142,6 @@ assert_eq "user overrides PLAIN_DIR" "/user/path" "$PLAIN_DIR"
 assert_eq "system CIPHER_DIR preserved" "/sys/cipher" "$CIPHER_DIR"
 
 
-# ── load_config: $HOME as literal string ──────────────────────
-
 section "load_config: \$HOME as literal string"
 
 cat > "${TESTDIR}/home_var.conf" <<'EOF'
@@ -169,8 +154,6 @@ load_config "${TESTDIR}/home_var.conf"
 assert_eq "\$HOME stored literally" '$HOME/vault' "$PLAIN_DIR"
 
 
-# ── finalize_dirs: $HOME expansion ────────────────────────────
-
 section "finalize_dirs: \$HOME expansion"
 
 PLAIN_DIR='$HOME/vault'
@@ -178,8 +161,6 @@ CIPHER_DIR=""
 finalize_dirs
 assert_eq "\$HOME expanded in PLAIN_DIR" "${HOME}/vault" "$PLAIN_DIR"
 
-
-# ── finalize_dirs: ${HOME} expansion ──────────────────────────
 
 section "finalize_dirs: \${HOME} expansion"
 
@@ -189,8 +170,6 @@ finalize_dirs
 assert_eq "\${HOME} expanded in PLAIN_DIR" "${HOME}/vault" "$PLAIN_DIR"
 
 
-# ── finalize_dirs: tilde expansion ────────────────────────────
-
 section "finalize_dirs: tilde expansion"
 
 PLAIN_DIR="~/vault"
@@ -198,8 +177,6 @@ CIPHER_DIR=""
 finalize_dirs
 assert_eq "~ expanded in PLAIN_DIR" "${HOME}/vault" "$PLAIN_DIR"
 
-
-# ── finalize_dirs: default CIPHER_DIR derivation ──────────────
 
 section "finalize_dirs: default CIPHER_DIR derivation"
 
@@ -213,8 +190,6 @@ CIPHER_DIR=""
 finalize_dirs
 assert_eq "nested → parent/.base.enc" "${HOME}/secure/.vault.enc" "$CIPHER_DIR"
 
-
-# ── finalize_dirs: explicit CIPHER_DIR ─────────────────────────
 
 section "finalize_dirs: explicit CIPHER_DIR"
 
@@ -234,8 +209,6 @@ finalize_dirs
 assert_eq "CIPHER_DIR \${HOME} expanded" "${HOME}/.custom.enc" "$CIPHER_DIR"
 
 
-# ── kr_attr ───────────────────────────────────────────────────
-
 section "kr_attr"
 
 PLAIN_DIR="/home/user/keys"
@@ -244,8 +217,6 @@ assert_eq "kr_attr format" "keys-vault:/home/user/keys" "$(kr_attr)"
 PLAIN_DIR="/home/user/other"
 assert_eq "kr_attr changes with path" "keys-vault:/home/user/other" "$(kr_attr)"
 
-
-# ── gen_pass ──────────────────────────────────────────────────
 
 section "gen_pass"
 

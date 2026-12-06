@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env fish
 # CLI argument parsing
 #
 # Copyright (C) 2026 fkzys <fkzys@proton.me>
@@ -9,25 +9,27 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-source "$(dirname "${BASH_SOURCE[0]}")/test_harness.sh"
+source (status dirname)/test_harness.fish
 
-VAULT="${PROJECT_ROOT}/bin/keys-vault"
+set -g TEST_NAME test_cli
+
+set -g VAULT "$PROJECT_ROOT/bin/keys-vault"
 
 # Custom mocks
-for cmd in gocryptfs secret-tool fusermount timeout; do
+for cmd in gocryptfs secret-tool fusermount timeout
     make_mock "$cmd" 'cat > /dev/null 2>/dev/null; exit 0'
-done
+end
 make_mock mountpoint 'exit 1'
 
 # Run vault with mocks
-run_vault() {
-    _rc=0
-    _out=$(env PATH="${MOCK_BIN}:${ORIG_PATH}" \
-               XDG_CONFIG_HOME="${TESTDIR}/no_config" \
-               bash "$VAULT" "$@" 2>&1) || _rc=$?
-}
+function run_vault
+    set -g _out (env PATH="$MOCK_BIN:$ORIG_PATH" \
+               XDG_CONFIG_HOME="$TESTDIR/no_config" \
+               fish "$VAULT" $argv 2>&1)
+    set -g _rc $status
+end
 
-mkdir -p "${TESTDIR}/no_config"
+mkdir -p "$TESTDIR/no_config"
 
 section "--help"
 
@@ -79,21 +81,21 @@ assert_contains "unexpected argument error" "unexpected argument" "$_out"
 
 section "--dir flag (= form)"
 
-run_vault --dir="${TESTDIR}/custom" status
+run_vault --dir="$TESTDIR/custom" status
 assert_eq "--dir= status → exit 0" "0" "$_rc"
 assert_contains "--dir= works" "not initialized" "$_out"
 
 
 section "--dir flag (space form)"
 
-run_vault --dir "${TESTDIR}/custom2" status
+run_vault --dir "$TESTDIR/custom2" status
 assert_eq "--dir space status → exit 0" "0" "$_rc"
 assert_contains "--dir space works" "not initialized" "$_out"
 
 
 section "--cipher-dir flag"
 
-run_vault --dir="${TESTDIR}/plain" --cipher-dir="${TESTDIR}/cipher" status
+run_vault --dir="$TESTDIR/plain" --cipher-dir="$TESTDIR/cipher" status
 assert_eq "--cipher-dir → exit 0" "0" "$_rc"
 assert_contains "--cipher-dir works" "not initialized" "$_out"
 
@@ -106,32 +108,30 @@ assert_eq "--dir no value → exit 1" "1" "$_rc"
 
 section "options after command"
 
-run_vault status --dir="${TESTDIR}/custom3"
+run_vault status --dir="$TESTDIR/custom3"
 assert_eq "cmd then --dir → exit 0" "0" "$_rc"
 assert_contains "cmd then --dir works" "not initialized" "$_out"
 
 
 section "config file integration"
 
-mkdir -p "${TESTDIR}/xdg_config"
-cat > "${TESTDIR}/xdg_config/keys-vault.conf" <<EOF
-PLAIN_DIR = ${TESTDIR}/configured
-EOF
+mkdir -p "$TESTDIR/xdg_config"
+printf '%s\n' "PLAIN_DIR = $TESTDIR/configured" > "$TESTDIR/xdg_config/keys-vault.conf"
 
-_rc=0
-_out=$(env PATH="${MOCK_BIN}:${ORIG_PATH}" \
-           XDG_CONFIG_HOME="${TESTDIR}/xdg_config" \
-           bash "$VAULT" status 2>&1) || _rc=$?
+set -g _out (env PATH="$MOCK_BIN:$ORIG_PATH" \
+           XDG_CONFIG_HOME="$TESTDIR/xdg_config" \
+           fish "$VAULT" status 2>&1)
+set -g _rc $status
 assert_eq "config file read → exit 0" "0" "$_rc"
 assert_contains "config file applied" "not initialized" "$_out"
 
 
 section "CLI flag overrides config"
 
-_rc=0
-_out=$(env PATH="${MOCK_BIN}:${ORIG_PATH}" \
-           XDG_CONFIG_HOME="${TESTDIR}/xdg_config" \
-           bash "$VAULT" --dir="${TESTDIR}/override" status 2>&1) || _rc=$?
+set -g _out (env PATH="$MOCK_BIN:$ORIG_PATH" \
+           XDG_CONFIG_HOME="$TESTDIR/xdg_config" \
+           fish "$VAULT" --dir="$TESTDIR/override" status 2>&1)
+set -g _rc $status
 assert_eq "flag overrides config → exit 0" "0" "$_rc"
 assert_contains "flag override works" "not initialized" "$_out"
 

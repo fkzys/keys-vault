@@ -1,3 +1,4 @@
 system:gocryptfs
 system:libsecret
 system:fuse-common
+system:fish

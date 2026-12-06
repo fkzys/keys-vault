@@ -98,6 +98,7 @@ ExecStop=/usr/bin/keys-vault --dir=%h/secure/credentials close
 
 ## Dependencies
 
+- [fish](https://fishshell.com/)
 - [gocryptfs](https://github.com/rfjakob/gocryptfs)
 - `secret-tool`
 - `fusermount`

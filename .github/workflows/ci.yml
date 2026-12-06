@@ -5,26 +5,38 @@ on:
     paths:
       - 'bin/**'
       - 'tests/**'
+      - 'completions/**'
       - '.github/workflows/ci.yml'
   pull_request:
     paths:
       - 'bin/**'
       - 'tests/**'
+      - 'completions/**'
       - '.github/workflows/ci.yml'
 
 jobs:
-  shellcheck:
+  syntax:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: shellcheck -s bash bin/keys-vault
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y fish
+          fish -n bin/keys-vault
+          fish -n tests/test_harness.fish
+          fish -n tests/test_config.fish
+          fish -n tests/test_cli.fish
+          fish -n tests/test_commands.fish
+          fish -n completions/keys-vault.fish
 
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - run: |
-          for t in tests/test_config.sh tests/test_cli.sh tests/test_commands.sh; do
+          sudo apt-get update
+          sudo apt-get install -y fish
+          for t in tests/test_config.fish tests/test_cli.fish tests/test_commands.fish; do
             echo "━━━ $t ━━━"
-            bash "$t" || exit 1
+            fish "$t" || exit 1
           done

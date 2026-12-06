@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env fish
 #
 # Copyright (C) 2026 fkzys <fkzys@proton.me>
 #                    https://github.com/fkzys/keys-vault
@@ -8,319 +8,343 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-set -euo pipefail
+set -g VERSION "1.0.2"
 
-readonly VERSION="1.0.2"
+set -g PLAIN_DIR "$HOME/keys"
+set -g CIPHER_DIR ""
 
-PLAIN_DIR="${HOME}/keys"
-CIPHER_DIR=""
 
-load_config() {
-    local conf="$1"
-    [[ -f "$conf" ]] || return 0
+function load_config
+    set -l conf $argv[1]
+    test -f "$conf"; or return 0
 
-    local -a allowed=(PLAIN_DIR CIPHER_DIR)
+    set -l allowed PLAIN_DIR CIPHER_DIR
 
-    while IFS='=' read -r key value; do
-        key="${key#"${key%%[![:space:]]*}"}"
-        key="${key%"${key##*[![:space:]]}"}"
+    while read -L line
+        set -l parts (string split -m 1 '=' -- "$line")
+        set -l key $parts[1]
+        set -l value ""
+        if set -q parts[2]
+            set value $parts[2]
+        end
 
-        value="${value#"${value%%[![:space:]]*}"}"
-        value="${value%"${value##*[![:space:]]}"}"
+        set key (string trim -- "$key")
+        set value (string trim -- "$value")
 
         # Strip inline comments
-        value="${value%% #*}"
-        value="${value%"${value##*[![:space:]]}"}"
+        set value (string replace -r ' #.*$' '' -- "$value")
+        set value (string trim -- "$value")
 
-        [[ "$key" =~ ^#.*$ || -z "$key" ]] && continue
+        if string match -qr '^#' -- "$key"; or test -z "$key"
+            continue
+        end
 
-        local valid=0
-        for a in "${allowed[@]}"; do
-            [[ "$key" == "$a" ]] && { valid=1; break; }
-        done
-
-        if [[ $valid -eq 1 ]]; then
+        if contains -- "$key" $allowed
             # Strip surrounding quotes
-            value="${value#\"}"
-            value="${value%\"}"
-            value="${value#\'}"
-            value="${value%\'}"
-            printf -v "$key" '%s' "$value"
+            set value (string replace -r '^"' '' -- "$value")
+            set value (string replace -r '"$' '' -- "$value")
+            set value (string replace -r "^'" '' -- "$value")
+            set value (string replace -r "'\$" '' -- "$value")
+            set -g $key "$value"
         else
             printf 'keys-vault: unknown config key ignored: %s\n' "$key" >&2
-        fi
-    done < "$conf"
-}
+        end
+    end < "$conf"
+end
 
-finalize_dirs() {
-    PLAIN_DIR="${PLAIN_DIR//\$\{HOME\}/$HOME}"
-    PLAIN_DIR="${PLAIN_DIR//\$HOME/$HOME}"
-    PLAIN_DIR="${PLAIN_DIR/#\~/$HOME}"
-    PLAIN_DIR=$(realpath -m "$PLAIN_DIR")
+function finalize_dirs
+    set -g PLAIN_DIR (string replace -a '${HOME}' "$HOME" -- "$PLAIN_DIR")
+    set -g PLAIN_DIR (string replace -a '$HOME' "$HOME" -- "$PLAIN_DIR")
+    if string match -q '~*' -- "$PLAIN_DIR"
+        set -g PLAIN_DIR "$HOME"(string sub -s 2 -- "$PLAIN_DIR")
+    end
+    set -g PLAIN_DIR (realpath -m -- "$PLAIN_DIR")
 
-    if [[ -z "$CIPHER_DIR" ]]; then
-        local parent base
-        parent=$(dirname "$PLAIN_DIR")
-        base=$(basename "$PLAIN_DIR")
-        CIPHER_DIR="${parent}/.${base}.enc"
+    if test -z "$CIPHER_DIR"
+        set -l parent (dirname -- "$PLAIN_DIR")
+        set -l base (basename -- "$PLAIN_DIR")
+        set -g CIPHER_DIR "$parent/.$base.enc"
     else
-        CIPHER_DIR="${CIPHER_DIR//\$\{HOME\}/$HOME}"
-        CIPHER_DIR="${CIPHER_DIR//\$HOME/$HOME}"
-        CIPHER_DIR="${CIPHER_DIR/#\~/$HOME}"
-        CIPHER_DIR=$(realpath -m "$CIPHER_DIR")
-    fi
-}
+        set -g CIPHER_DIR (string replace -a '${HOME}' "$HOME" -- "$CIPHER_DIR")
+        set -g CIPHER_DIR (string replace -a '$HOME' "$HOME" -- "$CIPHER_DIR")
+        if string match -q '~*' -- "$CIPHER_DIR"
+            set -g CIPHER_DIR "$HOME"(string sub -s 2 -- "$CIPHER_DIR")
+        end
+        set -g CIPHER_DIR (realpath -m -- "$CIPHER_DIR")
+    end
+end
 
 # helpers
-die()            { printf 'keys-vault: %s\n' "$*" >&2; exit 1; }
-is_initialized() { [[ -f "$CIPHER_DIR/gocryptfs.conf" ]]; }
+function die
+    printf 'keys-vault: %s\n' $argv >&2
+    exit 1
+end
 
-is_mounted() {
+function is_initialized
+    test -f "$CIPHER_DIR/gocryptfs.conf"
+end
+
+function is_mounted
     mountpoint -q "$PLAIN_DIR" 2>/dev/null
-}
+end
 
-is_stale() {
-    if grep -qF " ${PLAIN_DIR} fuse." /proc/mounts 2>/dev/null; then
-        stat "$PLAIN_DIR" &>/dev/null && return 1
+function is_stale
+    if grep -qF -- " $PLAIN_DIR fuse." /proc/mounts 2>/dev/null
+        stat "$PLAIN_DIR" >/dev/null 2>&1; and return 1
         return 0
-    fi
+    end
     return 1
-}
+end
 
-recover_stale() {
-    is_stale || return 0
+function recover_stale
+    is_stale; or return 0
     printf 'keys-vault: recovering stale FUSE mount at %s\n' "$PLAIN_DIR" >&2
-    fusermount -u "$PLAIN_DIR" 2>/dev/null \
-        || fusermount -uz "$PLAIN_DIR" 2>/dev/null \
-        || die "cannot unmount stale $PLAIN_DIR"
-}
+    fusermount -u "$PLAIN_DIR" 2>/dev/null
+    or fusermount -uz "$PLAIN_DIR" 2>/dev/null
+    or die "cannot unmount stale $PLAIN_DIR"
+end
 
-kr_attr() { printf 'keys-vault:%s' "$PLAIN_DIR"; }
+function kr_attr
+    printf 'keys-vault:%s' "$PLAIN_DIR"
+end
 
-kr_store() {
-    local attr
-    attr=$(kr_attr)
-    printf '%s' "$1" \
+function kr_store
+    set -l attr (kr_attr)
+    set -l pass $argv[1]
+    printf '%s' "$pass" \
         | secret-tool store \
-            --label="keys-vault passphrase (${PLAIN_DIR})" \
+            --label="keys-vault passphrase ($PLAIN_DIR)" \
             application "$attr"
-}
+end
 
-kr_lookup() {
-    local attr
-    attr=$(kr_attr)
+function kr_lookup
+    set -l attr (kr_attr)
     timeout 5 secret-tool lookup application "$attr" 2>/dev/null
-}
+end
 
 # 0 = found; prints passphrase, 1 = no entry, 2 = keyring unavailable
-kr_lookup_status() {
-    local attr dir err out rc=0
-    attr=$(kr_attr)
-    dir="${XDG_RUNTIME_DIR:-}"
-    [[ -n "$dir" && -d "$dir" && -w "$dir" ]] || dir="${TMPDIR:-/tmp}"
-    [[ -d "$dir" && -w "$dir" ]] || dir=/tmp
-    err=$(mktemp "$dir/keys-vault.XXXXXX") \
-        || { printf 'keys-vault: cannot create temporary file\n' >&2; return 2; }
-    out=$(timeout 5 secret-tool lookup application "$attr" 2>"$err") || rc=$?
-    if [[ $rc -eq 0 ]]; then
+function kr_lookup_status
+    set -l attr (kr_attr)
+    set -l dir "$XDG_RUNTIME_DIR"
+    if test -z "$dir"; or not test -d "$dir"; or not test -w "$dir"
+        set dir "$TMPDIR"
+    end
+    if test -z "$dir"; or not test -d "$dir"; or not test -w "$dir"
+        set dir /tmp
+    end
+
+    set -l err (mktemp "$dir/keys-vault.XXXXXX")
+    or begin
+        printf 'keys-vault: cannot create temporary file\n' >&2
+        return 2
+    end
+
+    set -l out (timeout 5 secret-tool lookup application "$attr" 2>"$err")
+    set -l rc $status
+    if test $rc -eq 0
         rm -f "$err"
-        [[ -n "$out" ]] || return 1
+        test -n "$out"; or return 1
         printf '%s' "$out"
         return 0
-    fi
-    if [[ $rc -eq 124 || -s "$err" ]]; then
+    end
+    if test $rc -eq 124; or test -s "$err"
         rm -f "$err"
         return 2
-    fi
+    end
     rm -f "$err"
     return 1
-}
+end
 
-read_pass() {
-    local pass pass2
-    IFS= read -rsp "Passphrase: " pass; echo >&2
-    [[ -n "$pass" ]] || die "empty passphrase"
-    IFS= read -rsp "Confirm:    " pass2; echo >&2
-    [[ "$pass" = "$pass2" ]] || die "passphrases do not match"
+function read_pass
+    set -l pass ""
+    set -l pass2 ""
+    read -s -L -P 'Passphrase: ' pass
+    echo >&2
+    test -n "$pass"; or die "empty passphrase"
+    read -s -L -P 'Confirm:    ' pass2
+    echo >&2
+    test "$pass" = "$pass2"; or die "passphrases do not match"
     printf '%s' "$pass"
-}
+end
 
-gen_pass() { head -c 32 /dev/urandom | base64 | tr -d '\n'; }
+function gen_pass
+    head -c 32 /dev/urandom | base64 | tr -d '\n'
+end
 
-choose_pass() {
-    local pass choice
+function choose_pass
+    set -l pass ""
     printf '1) Generate random passphrase\n' >&2
     printf '2) Enter your own\n' >&2
-    IFS= read -rp 'Choice [1/2]: ' choice
+    set -l choice ""
+    read -L -P 'Choice [1/2]: ' choice
 
-    case "$choice" in
-        1)
-            pass=$(gen_pass)
-            cat >&2 <<EOF
-
-Generated passphrase (save it — e.g. in KeePassXC):
-
-    $pass
-
-It will be stored in GNOME Keyring for automatic unlock.
-EOF
-            ;;
-        2)  pass=$(read_pass) ;;
-        *)  die "invalid choice" ;;
-    esac
+    switch "$choice"
+        case 1
+            set pass (gen_pass)
+            printf '\nGenerated passphrase (save it — e.g. in KeePassXC):\n\n    %s\n\nIt will be stored in GNOME Keyring for automatic unlock.\n' "$pass" >&2
+        case 2
+            set pass (read_pass)
+        case '*'
+            die "invalid choice"
+    end
     printf '%s' "$pass"
-}
+end
 
 # commands
-cmd_init() {
-    is_initialized && die "already initialized ($CIPHER_DIR)"
+function cmd_init
+    is_initialized; and die "already initialized ($CIPHER_DIR)"
 
-    if [[ -d "$PLAIN_DIR" ]] \
-        && [[ -n "$(ls -A "$PLAIN_DIR" 2>/dev/null)" ]]; then
-        cat >&2 <<EOF
-keys-vault: $PLAIN_DIR is not empty.
-Move or back up its contents first, then run init again.
-After 'keys-vault init' and 'keys-vault open' you can copy them into the mounted volume.
-EOF
-        exit 1
-    fi
+    if test -d "$PLAIN_DIR"
+        set -l contents (ls -A "$PLAIN_DIR" 2>/dev/null)
+        if test (count $contents) -gt 0
+            printf 'keys-vault: %s is not empty.\n' "$PLAIN_DIR" >&2
+            printf 'Move or back up its contents first, then run init again.\n' >&2
+            printf "After 'keys-vault init' and 'keys-vault open' you can copy them into the mounted volume.\n" >&2
+            exit 1
+        end
+    end
 
-    local pass
-    pass=$(choose_pass) || die "passphrase input failed"
-    [[ -n "$pass" ]] || die "empty passphrase"
+    set -l pass (choose_pass)
+    or die "passphrase input failed"
+    test -n "$pass"; or die "empty passphrase"
 
     mkdir -p "$CIPHER_DIR"
 
-    if [[ ! -t 1 ]]; then
+    if not test -t 1
         printf 'keys-vault: stdout is not a terminal; gocryptfs will suppress the master key display.\n' >&2
         printf 'keys-vault: run init interactively to capture it.\n' >&2
-    fi
+    end
 
     # No -q: the master key is the only way to recover a damaged volume.
-    printf '%s' "$pass" \
-        | gocryptfs -init -- "$CIPHER_DIR" \
-        || { rm -rf "$CIPHER_DIR"; die "gocryptfs -init failed"; }
+    printf '%s' "$pass" | gocryptfs -init -- "$CIPHER_DIR"
+    or begin
+        rm -rf "$CIPHER_DIR"
+        die "gocryptfs -init failed"
+    end
 
-    if [[ -t 1 ]]; then
+    if test -t 1
         printf '\nSave the master key shown above: it is the only way to recover the vault.\n' >&2
-    fi
+    end
 
-    if ! kr_store "$pass"; then
+    kr_store "$pass"
+    or begin
         printf 'keys-vault: vault initialized at %s, but storing the passphrase in the keyring failed.\n' "$CIPHER_DIR" >&2
         printf 'keys-vault: run keys-vault passwd to set the passphrase again.\n' >&2
         exit 1
-    fi
+    end
 
     mkdir -p "$PLAIN_DIR"
     printf '\nInitialized. Run: keys-vault open\n' >&2
-}
+end
 
-cmd_open() {
+function cmd_open
     recover_stale
-    is_mounted && return 0
-    is_initialized || return 0
+    is_mounted; and return 0
+    is_initialized; or return 0
 
     mkdir -p "$PLAIN_DIR"
 
-    local pass
-    pass=$(kr_lookup) \
-        || die "keyring lookup failed (is gnome-keyring unlocked?)"
-    [[ -n "$pass" ]] || die "empty passphrase in keyring"
+    set -l pass (kr_lookup)
+    or die "keyring lookup failed (is gnome-keyring unlocked?)"
+    test -n "$pass"; or die "empty passphrase in keyring"
 
-    printf '%s' "$pass" \
-        | gocryptfs -q -- "$CIPHER_DIR" "$PLAIN_DIR" \
-        || die "mount failed"
-}
+    printf '%s' "$pass" | gocryptfs -q -- "$CIPHER_DIR" "$PLAIN_DIR"
+    or die "mount failed"
+end
 
-cmd_close() {
-    if is_stale; then
-        fusermount -u "$PLAIN_DIR" 2>/dev/null \
-            || fusermount -uz "$PLAIN_DIR" 2>/dev/null \
-            || die "cannot unmount stale $PLAIN_DIR"
+function cmd_close
+    if is_stale
+        fusermount -u "$PLAIN_DIR" 2>/dev/null
+        or fusermount -uz "$PLAIN_DIR" 2>/dev/null
+        or die "cannot unmount stale $PLAIN_DIR"
         return 0
-    fi
+    end
 
-    is_mounted || return 0
+    is_mounted; or return 0
 
-    fusermount -u "$PLAIN_DIR" 2>/dev/null \
-        || fusermount -u -z "$PLAIN_DIR" \
-        || die "unmount failed"
-}
+    fusermount -u "$PLAIN_DIR" 2>/dev/null
+    or fusermount -u -z "$PLAIN_DIR"
+    or die "unmount failed"
+end
 
-cmd_status() {
-    if ! is_initialized; then
+function cmd_status
+    if not is_initialized
         echo "not initialized"
-    elif is_stale; then
+    else if is_stale
         echo "stale"
-    elif is_mounted; then
+    else if is_mounted
         echo "open"
     else
         echo "locked"
-    fi
-}
+    end
+end
 
-cmd_passwd() {
-    is_initialized || die "not initialized — run: keys-vault init"
+function cmd_passwd
+    is_initialized; or die "not initialized — run: keys-vault init"
 
-    local cred="" mode="password" rc=0
-    cred=$(kr_lookup_status) || rc=$?
-    if [[ $rc -eq 2 ]]; then
+    set -l cred ""
+    set -l mode password
+    set -l rc 0
+    set cred (kr_lookup_status)
+    set rc $status
+    if test $rc -eq 2
         die "keyring unavailable (is gnome-keyring running?)"
-    elif [[ $rc -eq 1 ]]; then
-        local answer
-        IFS= read -rp 'No passphrase in keyring. Set a new one? [y/N]: ' answer
-        case "$answer" in
-            [yY]*) ;;
-            *) printf 'keys-vault: aborted\n' >&2; exit 1 ;;
-        esac
+    else if test $rc -eq 1
+        set -l answer ""
+        read -L -P 'No passphrase in keyring. Set a new one? [y/N]: ' answer
+        if not string match -qr '^[yY]' -- "$answer"
+            printf 'keys-vault: aborted\n' >&2
+            exit 1
+        end
 
         printf 'Decrypt vault with:\n' >&2
         printf '  a) master-key\n' >&2
         printf '  b) password\n' >&2
-        IFS= read -rp 'Choice [a/b]: ' answer
-        case "$answer" in
-            a|A)
-                IFS= read -rsp 'Master key: ' cred; echo >&2
-                cred="${cred//[[:space:]]/}"
-                cred="${cred//-/}"
-                [[ "$cred" =~ ^[0-9a-fA-F]{64}$ ]] \
-                    || die "invalid master key (expected 64 hex characters)"
-                cred="${cred,,}"
-                mode="masterkey"
-                ;;
-            b|B)
-                IFS= read -rsp 'Current passphrase: ' cred; echo >&2
-                [[ -n "$cred" ]] || die "empty passphrase"
-                ;;
-            *) die "invalid choice" ;;
-        esac
-    fi
+        read -L -P 'Choice [a/b]: ' answer
+        switch "$answer"
+            case a A
+                read -s -L -P 'Master key: ' cred
+                echo >&2
+                set cred (string replace -ra '\s' '' -- "$cred")
+                set cred (string replace -a '-' '' -- "$cred")
+                string match -qr '^[0-9a-fA-F]{64}$' -- "$cred"
+                or die "invalid master key (expected 64 hex characters)"
+                set cred (string lower -- "$cred")
+                set mode masterkey
+            case b B
+                read -s -L -P 'Current passphrase: ' cred
+                echo >&2
+                test -n "$cred"; or die "empty passphrase"
+            case '*'
+                die "invalid choice"
+        end
+    end
 
-    local new
-    new=$(choose_pass) || die "passphrase input failed"
-    [[ -n "$new" ]] || die "empty passphrase"
+    set -l new (choose_pass)
+    or die "passphrase input failed"
+    test -n "$new"; or die "empty passphrase"
 
-    if [[ "$mode" = "masterkey" ]]; then
+    if test "$mode" = masterkey
         printf '%s\n%s\n' "$cred" "$new" \
-            | gocryptfs -passwd -q -masterkey=stdin -- "$CIPHER_DIR" \
-            || die "gocryptfs -passwd failed"
+            | gocryptfs -passwd -q -masterkey=stdin -- "$CIPHER_DIR"
+        or die "gocryptfs -passwd failed"
     else
         printf '%s\n%s\n' "$cred" "$new" \
-            | gocryptfs -passwd -q -- "$CIPHER_DIR" \
-            || die "gocryptfs -passwd failed"
-    fi
+            | gocryptfs -passwd -q -- "$CIPHER_DIR"
+        or die "gocryptfs -passwd failed"
+    end
 
-    if ! kr_store "$new"; then
+    kr_store "$new"
+    or begin
         printf 'keys-vault: passphrase rotated at %s, but storing it in the keyring failed.\n' "$CIPHER_DIR" >&2
         printf 'keys-vault: run keys-vault passwd to set the passphrase again.\n' >&2
         exit 1
-    fi
+    end
     printf 'Passphrase rotated and updated in keyring.\n' >&2
-}
+end
 
-usage() {
-    cat <<EOF
-Usage: keys-vault [options] <command>
+function usage
+    printf '%s\n' 'Usage: keys-vault [options] <command>
 
 Commands:
     init     Create encrypted volume, store passphrase in keyring
@@ -338,47 +362,83 @@ Options:
 
 Configuration:
     /etc/keys-vault.conf                             System defaults
-    \${XDG_CONFIG_HOME:-~/.config}/keys-vault.conf    User overrides
+    ${XDG_CONFIG_HOME:-~/.config}/keys-vault.conf    User overrides
 
     Set PLAIN_DIR and/or CIPHER_DIR in config files.
-    CLI flags take precedence over config files.
-EOF
-}
+    CLI flags take precedence over config files.'
+end
 
-main() {
+function main
     load_config "/etc/keys-vault.conf"
-    load_config "${XDG_CONFIG_HOME:-${HOME}/.config}/keys-vault.conf"
 
-    local cmd=""
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --dir=*)        PLAIN_DIR="${1#*=}"; shift ;;
-            --dir)          PLAIN_DIR="${2:?--dir requires a value}"; shift 2 ;;
-            --cipher-dir=*) CIPHER_DIR="${1#*=}"; shift ;;
-            --cipher-dir)   CIPHER_DIR="${2:?--cipher-dir requires a value}"; shift 2 ;;
-            --version)      printf 'keys-vault %s\n' "$VERSION"; exit 0 ;;
-            -h|--help)      usage; exit 0 ;;
-            -*)             die "unknown option: $1" ;;
-            *)
-                [[ -z "$cmd" ]] || die "unexpected argument: $1"
-                cmd="$1"; shift
-                ;;
-        esac
-    done
+    set -l confdir "$HOME/.config"
+    if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
+        set confdir "$XDG_CONFIG_HOME"
+    end
+    load_config "$confdir/keys-vault.conf"
+
+    set -l cmd ""
+    while test (count $argv) -gt 0
+        set -l arg $argv[1]
+        switch "$arg"
+            case '--dir=*'
+                set -g PLAIN_DIR (string sub -s 7 -- "$arg")
+                set -e argv[1]
+            case --dir
+                if test (count $argv) -lt 2; or test -z "$argv[2]"
+                    die "--dir requires a value"
+                end
+                set -g PLAIN_DIR "$argv[2]"
+                set -e argv[1..2]
+            case '--cipher-dir=*'
+                set -g CIPHER_DIR (string sub -s 14 -- "$arg")
+                set -e argv[1]
+            case --cipher-dir
+                if test (count $argv) -lt 2; or test -z "$argv[2]"
+                    die "--cipher-dir requires a value"
+                end
+                set -g CIPHER_DIR "$argv[2]"
+                set -e argv[1..2]
+            case --version
+                printf 'keys-vault %s\n' "$VERSION"
+                exit 0
+            case -h --help
+                usage
+                exit 0
+            case '-*'
+                die "unknown option: $arg"
+            case '*'
+                if test -n "$cmd"
+                    die "unexpected argument: $arg"
+                end
+                set cmd "$arg"
+                set -e argv[1]
+        end
+    end
 
     finalize_dirs
 
-    case "$cmd" in
-        init)   cmd_init   ;;
-        open)   cmd_open   ;;
-        close)  cmd_close  ;;
-        status) cmd_status ;;
-        passwd) cmd_passwd ;;
-        "")     usage >&2; exit 1 ;;
-        *)      die "unknown command: $cmd" ;;
-    esac
-}
+    switch "$cmd"
+        case init
+            cmd_init
+        case open
+            cmd_open
+        case close
+            cmd_close
+        case status
+            cmd_status
+        case passwd
+            cmd_passwd
+        case ''
+            usage >&2
+            exit 1
+        case '*'
+            die "unknown command: $cmd"
+    end
+end
 
-if [[ -z "${_KEYS_VAULT_NO_MAIN:-}" ]]; then
-    main "$@"
-fi
+if not set -q _KEYS_VAULT_NO_MAIN
+    main $argv
+else if test -z "$_KEYS_VAULT_NO_MAIN"
+    main $argv
+end

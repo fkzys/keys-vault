@@ -1,30 +1,33 @@
 # keys-vault
 
-## Configuration
+## Keyring
 
-Configuration is read from (in order, later values override earlier):
+The passphrase is stored in GNOME Keyring, one entry per vault.
+The entry is tied to `PLAIN_DIR`.
+Changing the path means the old entry is not found.
 
-1. `/etc/keys-vault.conf` — system-wide defaults
-2. `$XDG_CONFIG_HOME/keys-vault.conf` (default: `~/.config/keys-vault.conf`) — per-user overrides
-3. CLI flags (`--dir`, `--cipher-dir`)
+`open` does not prompt for a passphrase.
+If the keyring is locked or unavailable, the mount fails.
 
-### Custom directory
+If the entry is missing, `passwd` offers to set a new passphrase.
+It can decrypt the vault with the master key or the current passphrase, so a keyring reset does not lock you out.
 
-You can use arg:
-```bash
-keys-vault --dir=~/secure/credentials init
-```
+If saving the passphrase fails, the vault is still created or rotated and the command exits with an error.
+Run `keys-vault passwd` again to store it.
 
-or flag:
-```bash
-echo 'PLAIN_DIR="${HOME}/secure/credentials"' > ~/.config/keys-vault.conf
-keys-vault init
-```
+## Vault states
+
+`status` prints one of:
+
+- `not initialized` — no vault exists yet
+- `locked` — vault exists but is not mounted
+- `open` — vault is mounted
+- `stale` — the mount is dead and needs recovery
 
 ## Stale mount recovery
 
-If the gocryptfs process dies (e.g. OOM kill) the FUSE mountpoint becomes stale — it appears in `/proc/mounts` but `stat` fails with "Transport endpoint is not connected".
+If the gocryptfs process dies, the mountpoint can stay behind in a broken state.
+Accessing it fails with "Transport endpoint is not connected".
 
-- **`open`** detects this and force-unmounts before re-mounting
-- **`close`** detects stale mounts and force-unmounts them
-- **`status`** reports `stale` as a distinct state
+`open` and `close` detect this and force-unmount the stale mountpoint.
+`status` reports it as `stale`.

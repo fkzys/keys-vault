@@ -352,9 +352,11 @@ main() {
     local cmd=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --dir=*)        PLAIN_DIR="${1#*=}"; shift ;;
+            --dir=*)        [[ -n "${1#*=}" ]] || die "--dir requires a value"
+                            PLAIN_DIR="${1#*=}"; shift ;;
             --dir)          PLAIN_DIR="${2:?--dir requires a value}"; shift 2 ;;
-            --cipher-dir=*) CIPHER_DIR="${1#*=}"; shift ;;
+            --cipher-dir=*) [[ -n "${1#*=}" ]] || die "--cipher-dir requires a value"
+                            CIPHER_DIR="${1#*=}"; shift ;;
             --cipher-dir)   CIPHER_DIR="${2:?--cipher-dir requires a value}"; shift 2 ;;
             --version)      printf 'keys-vault %s\n' "$VERSION"; exit 0 ;;
             -h|--help)      usage; exit 0 ;;

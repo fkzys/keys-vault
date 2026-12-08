@@ -10,6 +10,7 @@ SHAREDIR     = $(PREFIX)/share
 MANDIR       = $(SHAREDIR)/man
 ZSH_COMPDIR  = $(SHAREDIR)/zsh/site-functions
 BASH_COMPDIR = $(SHAREDIR)/bash-completion/completions
+FISH_COMPDIR = $(SHAREDIR)/fish/vendor_completions.d
 UNITDIR      = $(PREFIX)/lib/systemd/user
 LICENSEDIR   = $(SHAREDIR)/licenses/$(pkgname)
 
@@ -45,6 +46,8 @@ install:
 		$(DESTDIR)$(ZSH_COMPDIR)/_keys-vault
 	install -Dm644 completions/keys-vault.bash \
 		$(DESTDIR)$(BASH_COMPDIR)/keys-vault
+	install -Dm644 completions/keys-vault.fish \
+		$(DESTDIR)$(FISH_COMPDIR)/keys-vault
 
 	install -Dm644 man/keys-vault.1 $(DESTDIR)$(MANDIR)/man1/keys-vault.1
 
@@ -63,6 +66,7 @@ uninstall:
 	rm -f  $(DESTDIR)$(UNITDIR)/keys-vault.service
 	rm -f  $(DESTDIR)$(ZSH_COMPDIR)/_keys-vault
 	rm -f  $(DESTDIR)$(BASH_COMPDIR)/keys-vault
+	rm -f  $(DESTDIR)$(FISH_COMPDIR)/keys-vault
 	rm -f  $(DESTDIR)$(MANDIR)/man1/keys-vault.1
 	rm -rf $(DESTDIR)$(LICENSEDIR)/
 	@echo "Note: $(SYSCONFDIR)/keys-vault.conf preserved. Remove manually if needed."
